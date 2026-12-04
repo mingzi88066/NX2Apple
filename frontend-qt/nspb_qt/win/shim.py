@@ -1212,6 +1212,16 @@ def build_env(base: dict[str, str] | None = None, python_exe: str | None = None)
         env['DOTNET_ROOT'] = env['DOTNET_ROOT_X64'] = str(dn)
     elif dn := shutil.which('dotnet'):
         parts.append(str(Path(dn).parent))
+    # Same four as platform_util.child_env(): this env is built from os.environ, which the app's
+    # own child_env already filled, but a driver started any other way would miss them. A Roslyn
+    # compiler server or an MSBuild node outlives `dotnet build`, keeps the inherited stdout open,
+    # and the engine's proc_group stops it DRAIN seconds later and fails the step — nx_extract
+    # built in 10 s and the whole build was aborted by that ("dotnet.exe exited, but a background
+    # process still ran 5 s later"). MSBuild reads environment variables as global properties.
+    env.setdefault('MSBUILDDISABLENODEREUSE', '1')
+    env.setdefault('DOTNET_CLI_USE_MSBUILD_SERVER', '0')
+    env.setdefault('DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER', '1')
+    env.setdefault('UseSharedCompilation', 'false')
 
     pkg_root = str(clean_pkg_root(sd))
     existing_path = [p for p in env.get('PATH', '').split(os.pathsep)

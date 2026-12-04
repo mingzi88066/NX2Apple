@@ -103,10 +103,10 @@ public struct LibraryView: View {
     @State var focus: FocusAppearance
     @State var focusRefresh = 0
     @State var targets = FocusTargetBuffer()
-    @State var settingsPosition = ScrollPosition()
+    @State var settingsPosition = ShellScrollPosition()
     @State var settingsHeroVisible = true
     @State var settingsHeroHeight: CGFloat = 0
-    @State var libraryPosition = ScrollPosition()
+    @State var libraryPosition = ShellScrollPosition()
     @State var layout: ShellLayout = .column
     @State var divisionAxis: Axis?
     var horizontalDivision: Bool { divisionAxis == .horizontal }
@@ -238,7 +238,7 @@ public struct LibraryView: View {
                         coverCropModal(session)
                     }
                     #endif
-                    .presentationSizing(LauncherMenuSizing(mapping: padMapping != nil))
+                    .shellLauncherMenuSizing(mapping: padMapping != nil)
                     .presentationDetents(horizontalDivision ? [.medium, .large] : [.large])
                     .presentationCompactAdaptation(divisionAxis == nil ? .automatic : .sheet)
                     .presentationDragIndicator(.visible)
@@ -272,7 +272,7 @@ public struct LibraryView: View {
             .onPreferenceChange(FocusTargets.self) { all in
                 targets.libraryValues = all.filter { $0.frame.width > 1 }
             }
-            .onGeometryChange(for: Axis?.self) { geometry in
+            .shellGeometryChange(for: Axis?.self) { geometry in
                 if #available(iOS 27.1, macOS 27.1, *) {
                     return ShellLayout.divisionAxis(geometry.reservedRegions(kind: .division).first?.frame, in: geometry.size)
                 }
@@ -473,7 +473,7 @@ public struct LibraryView: View {
                     if !horizontalDivision {
                         Section {
                             PaneBanner(game: selected.game, width: width)
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { settingsHeroHeight = $0 }
+                                .shellGeometryChange(for: CGFloat.self) { $0.size.height } action: { settingsHeroHeight = $0 }
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
                         }
@@ -486,16 +486,16 @@ public struct LibraryView: View {
                 .formStyle(.grouped)
                 .contentMargins(.top, 0, for: .scrollContent)
                 .scrollContentBackground(.hidden)
-                .onScrollGeometryChange(for: Bool.self) {
+                .shellScrollGeometryChange(for: Bool.self) {
                     settingsHeroHeight == 0 || $0.contentOffset.y + $0.contentInsets.top < settingsHeroHeight
                 } action: { _, visible in settingsHeroVisible = visible }
-                .scrollPosition($settingsPosition)
+                .shellScrollPosition(settingsPosition)
                 .accessibilityIdentifier("settings.scroll")
                 .scrollIndicators(.hidden)
                 .onChange(of: focus.id) { _, id in
                     guard let id, id.hasPrefix("set.") else { return }
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                        if id == "set.back" || id == "set.play" { settingsPosition.scrollTo(edge: .top) }
+                        if id == "set.back" || id == "set.play" { proxy.scrollTo("set.top", anchor: .top) }
                         else { proxy.scrollTo(GameDetailView.scrollRowID(for: id), anchor: .center) }
                     }
                 }
@@ -575,7 +575,7 @@ public struct LibraryView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("library.position")
             }
-            .sharedBackgroundVisibility(.hidden)
+            .modifier(ShellSharedBackgroundVisibilityModifier())
         }
 
         if let item = libraryActions.first(where: { $0.id == "activityLog.open" }) {
@@ -583,11 +583,11 @@ public struct LibraryView: View {
                 toolbarButton(ShellStrings.text(item.title), item.symbol, item.id, item.target, item.action)
                     .disabled(menuPresented).accessibilityHidden(menuPresented)
             }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
+            if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
         }
         if let item = libraryActions.first(where: { $0.id == "controllers.open" }) {
             controllerItem(item)
-            ToolbarSpacer(.fixed, placement: .primaryAction)
+            if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
         }
         if let item = libraryActions.first(where: { $0.id == "shellSettings.open" }) {
             ToolbarItem(placement: .primaryAction) {
@@ -708,7 +708,7 @@ private struct ToolbarFocusRegistration: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            .shellGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 targets.registerToolbar(FocusTarget(id: target, frame: frame, activate: action), owner: ownerID)
             }
             .onDisappear {

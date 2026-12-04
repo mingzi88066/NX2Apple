@@ -21,7 +21,10 @@ struct CoverFlowView: View, Equatable {
     var openHomeScreen: ((String) -> Void)? = nil
     var openCoverPicker: ((String) -> Void)? = nil
     var resetCover: ((String) -> Void)? = nil
-    @State private var scrollPosition = ScrollPosition()
+    @State private var scrollPosition = ShellScrollPosition()
+    /// The card nearest the anchor while the carousel scrolls. iOS 17 has no scroll phases, so the centred id
+    /// drives the selection instead of the phase callback.
+    @State private var centeredID: String?
     @State private var division: CGRect?
     private var divided: Bool { division != nil }
     private var anchor: UnitPoint { divided ? .leading : .center }
@@ -46,7 +49,7 @@ struct CoverFlowView: View, Equatable {
     var body: some View {
         GeometryReader { geometry in
             flow(size: geometry.size)
-                .onGeometryChange(for: CGRect?.self) { proxy in
+                .shellGeometryChange(for: CGRect?.self) { proxy in
                     if #available(iOS 27.1, macOS 27.1, *) {
                         let region = proxy.reservedRegions(kind: .division).first?.frame
                         return ShellLayout.divisionAxis(region, in: proxy.size) == .vertical ? region : nil
@@ -289,8 +292,11 @@ struct CoverFlowView: View, Equatable {
             }
             .scrollTargetLayout()
         }
-        .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne, anchor: anchor))
-        .scrollPosition($scrollPosition, anchor: anchor)
+        .shellViewAlignedTarget(anchor: anchor)
+        // iOS 17 has no `onScrollGeometryChange`/`onScrollPhaseChange`, so the centred card is read from the
+        // scroll position binding instead: every card the carousel snaps to becomes the selection.
+        .scrollPosition(id: $centeredID, anchor: anchor)
+        .shellScrollPosition(scrollPosition, anchor: anchor)
         .contentMargins(.leading, metrics.leadingMargin, for: .scrollContent)
         .contentMargins(.trailing, metrics.trailingMargin, for: .scrollContent)
         .onAppear {
@@ -300,33 +306,12 @@ struct CoverFlowView: View, Equatable {
             guard !userScrolling else { return }
             scrollPosition.scrollTo(id: selected.id, anchor: anchor)
         }
-        .onScrollGeometryChange(for: Int.self) { geometry in
-            Self.nearestIndex(offset: geometry.contentOffset.x + geometry.contentInsets.leading,
-                              stride: stride, count: games.count)
-        } action: { _, index in
-            guard userScrolling, games.indices.contains(index) else { return }
-            scheduleScrollSelection(index: index, requireUserScrolling: true)
-        }
-        .onScrollPhaseChange { _, phase, context in
-            // Preview the nearest card while dragging and commit the final selection asynchronously when snapping settles.
-            settled = phase == .idle
-            switch phase {
-            case .interacting, .decelerating:
-                if !userScrolling {
-                    scrollDrivenSelectionID = nil
-                }
-                userScrolling = true
-            case .idle:
-                let wasScrolling = userScrolling
-                userScrolling = false
-                previewGeneration &+= 1
-                if wasScrolling, !games.isEmpty, stride > 0 {
-                    let offset = context.geometry.contentOffset.x + context.geometry.contentInsets.leading
-                    let index = Self.nearestIndex(offset: offset, stride: stride, count: games.count)
-                    scheduleScrollSelection(index: index, requireUserScrolling: false)
-                }
-            default: break
-            }
+        .onChange(of: centeredID) { _, id in
+            // A swipe that settles on another card selects it. Programmatic scrolls are filtered by
+            // `scrollDrivenSelectionID` in `onChange(of: selected.id)`.
+            guard let id, id != selected.id, games.contains(where: { $0.id == id }) else { return }
+            scrollDrivenSelectionID = id
+            select(id)
         }
         .accessibilityIdentifier("library.coverflow")
         .scrollIndicators(.hidden)

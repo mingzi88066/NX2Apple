@@ -3,7 +3,9 @@ import PackageDescription
 
 let package = Package(
     name: "ShellUI",
-    platforms: [.iOS(.v26), .macOS(.v26)],
+    // iOS 17 is the floor: everything newer (iOS 18 scroll geometry, iOS 26 Liquid Glass) goes through the
+    // ShellUI compatibility layer in Sources/ShellUI/Compatibility.swift.
+    platforms: [.iOS(.v17), .macOS(.v26)],
     products: [
         .library(name: "ShellUI", targets: ["ShellUI"]),
         // The controller adapter: GameController input turned into ShellInput, kept apart from the views.

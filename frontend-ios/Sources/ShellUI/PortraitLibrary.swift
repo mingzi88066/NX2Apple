@@ -42,7 +42,7 @@ struct PortraitLibrary: View, Equatable {
     var openHomeScreen: ((String) -> Void)? = nil
     var openCoverPicker: ((String) -> Void)? = nil
     var resetCover: ((String) -> Void)? = nil
-    @Binding var position: ScrollPosition
+    @Binding var position: ShellScrollPosition
     @Namespace private var actionGlassNamespace
     @Namespace private var poseNamespace
     @State private var rowID: String?
@@ -89,7 +89,7 @@ struct PortraitLibrary: View, Equatable {
     private var collapseDistance: CGFloat { max(0, heroHeight - topInset - compactHeroHeight) }
 
     var body: some View {
-        GlassEffectContainer(spacing: 12) {
+        ShellGlassContainer(spacing: 12) {
             ScrollViewReader { proxy in
                 Group {
                     if #available(iOS 27.1, macOS 27.1, *), tabletop {
@@ -100,7 +100,7 @@ struct PortraitLibrary: View, Equatable {
                             }
                         } secondary: {
                             gameScroll(includesHero: false)
-                                .safeAreaBar(edge: .bottom, spacing: 0) { bottomBar }
+                                .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
                         }
                         .arrangementViewStyle(.split.axes(.vertical))
                         .background(Color.black)
@@ -112,15 +112,15 @@ struct PortraitLibrary: View, Equatable {
                             gameScroll(includesHero: false)
                         }
                         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: heroCollapsed)
-                        .safeAreaBar(edge: .bottom, spacing: 0) { bottomBar }
+                        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
                     } else {
                         gameScroll(includesHero: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .safeAreaBar(edge: .bottom, spacing: 0) { bottomBar }
+                            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
                     }
                 }
                 .ignoresSafeArea(edges: tabletop ? [.bottom] : wide ? [.top, .bottom] : [.top, .leading, .trailing])
-                .onGeometryChange(for: Bool.self) { geometry in
+                .shellGeometryChange(for: Bool.self) { geometry in
                     if #available(iOS 27.1, macOS 27.1, *) {
                         return ShellLayout.divisionAxis(geometry.reservedRegions(kind: .division).first?.frame, in: geometry.size) == .horizontal
                     }
@@ -207,11 +207,11 @@ struct PortraitLibrary: View, Equatable {
                 recent.padding(.top, 34)
             }.padding(.bottom, 28 + (wide ? bottomInset : 0))
         }
-        .scrollPosition($position)
+        .shellScrollPosition(position)
         .scrollIndicators(.hidden)
         .background { Color.black.ignoresSafeArea() }
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .scrollEdgeEffectHidden(tabletop || !expanded, for: .top)
+        .shellScrollEdgeSoft(for: .top)
+        .shellScrollEdgeHidden(tabletop || !expanded, for: .top)
         .accessibilityIdentifier("library.grid")
         .overlay(alignment: .top) {
             if tabletop {
@@ -226,7 +226,7 @@ struct PortraitLibrary: View, Equatable {
                     .accessibilityHidden(true)
             }
         }
-        .onScrollGeometryChange(for: PortraitScrollDecoration.self) {
+        .shellScrollGeometryChange(for: PortraitScrollDecoration.self) {
             PortraitScrollDecoration.value(offset: $0.contentOffset.y + $0.contentInsets.top,
                                            tabletop: tabletop, includesHero: includesHero)
         } action: { _, decoration in
@@ -236,7 +236,7 @@ struct PortraitLibrary: View, Equatable {
             case .inactive: gridFade = 0; heroPullDown = 0
             }
         }
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { oldOffset, offset in
+        .shellScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { oldOffset, offset in
             guard expanded, !tabletop, scrolling, collapseDistance > 0,
                   let expandedScrollInset else { return }
             let travel = offset + expandedScrollInset
@@ -247,7 +247,7 @@ struct PortraitLibrary: View, Equatable {
                 heroExpansionArmed = false
             }
         }
-        .onScrollPhaseChange { _, phase, context in
+        .shellScrollPhaseChange { _, phase, context in
             if !tabletop && phase == .interacting {
                 // A new reverse gesture can restore the hero; its own resize cannot retrigger expansion.
                 heroExpansionArmed = heroCollapsed
@@ -418,11 +418,11 @@ struct PortraitLibrary: View, Equatable {
                         .accessibilityIdentifier("recent.select.\(detail.id)")
                         .shellTarget("lib.recent.\(detail.id)") { select(detail.id) }
                         // Keep this glass independent from the persistent primary action's morphing group.
-                        GlassEffectContainer {
+                        ShellGlassContainer {
                             Button { primary(detail) } label: {
                                 Image(systemName: "play.fill").frame(minWidth: 24, minHeight: 24)
                             }
-                            .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+                            .shellGlassButtonStyle().buttonBorderShape(.circle).controlSize(.large)
                             .tint(.white).foregroundStyle(.white)
                             .disabled(detail.game.state != .playable)
                             .accessibilityLabel(ShellStrings.text("Play") + ", " + detail.game.title)

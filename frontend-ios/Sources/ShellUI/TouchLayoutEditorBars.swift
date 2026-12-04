@@ -15,7 +15,7 @@ extension TouchLayoutEditorView {
     // MARK: - Top Persistent Liquid Glass Bar
 
     var editorTopBar: some View {
-        GlassEffectContainer(spacing: 12) {
+        ShellGlassContainer(spacing: 12) {
             HStack(spacing: 10) {
                 editorCancelButton
                     .frame(width: 44, height: 44)
@@ -37,7 +37,7 @@ extension TouchLayoutEditorView {
             }
         }
         .padding(4)
-        .glassEffect(.regular, in: .capsule)
+        .shellGlassEffect(in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("touchLayout.orientation")
     }

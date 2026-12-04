@@ -557,6 +557,16 @@ def child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     # telemetry call can hang the very first run on a network that cannot reach Microsoft.
     env.setdefault('DOTNET_CLI_TELEMETRY_OPTOUT', '1')
     env.setdefault('DOTNET_NOLOGO', '1')
+    # No MSBuild node and no Roslyn compiler server outlives `dotnet`. Both keep the inherited
+    # stdout pipe open after the build exits, and the engine's proc_group stops a group member
+    # still running DRAIN seconds later and fails the step ("dotnet.exe exited, but a background
+    # process still ran 5 s later"): nx_extract built fine in 10 s and the build was aborted
+    # anyway. MSBuild reads environment variables as global properties, so UseSharedCompilation
+    # works here as `-p:UseSharedCompilation=false` does.
+    env.setdefault('MSBUILDDISABLENODEREUSE', '1')
+    env.setdefault('DOTNET_CLI_USE_MSBUILD_SERVER', '0')
+    env.setdefault('DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER', '1')
+    env.setdefault('UseSharedCompilation', 'false')
     env.setdefault('PYTHONUTF8', '1')
     env.setdefault('PYTHONIOENCODING', 'utf-8')
     if extra:

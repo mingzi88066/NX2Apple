@@ -10,9 +10,12 @@ process boundaries, where a function replacement cannot reach.
 """
 from __future__ import annotations
 
-#: Deployment target of the iOS app. `dm/ios/project.yml` says 26.0 (Metal 4), and the
+#: Deployment target of the iOS app. The fork targets 17.0 so the IPA runs on iOS 17 devices:
+#: the engine's Metal 4 layer is detected at run time and falls back to the classic Metal 3
+#: presentation path (`nvn_mtl.m`, the fork's patch), so nothing in the build needs 26.0. The
 #: cross-compiled objects must agree with it or the linker warns about platform versions.
-IOS_DEPLOYMENT = '26.0'
+#: `toolchain.json`'s "ios_deployment" and `NSPB_IOS_DEPLOYMENT` override it.
+IOS_DEPLOYMENT = '17.0'
 
 #: CPU the host is compiled for. Matches `dm/ios/project.yml` (`apple-m1`), the oldest supported
 #: chip (M1 iPad): provides LSE atomics without promising A15+ `I8MM` / `BF16` instructions that

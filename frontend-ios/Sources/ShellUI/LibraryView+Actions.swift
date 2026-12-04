@@ -226,7 +226,7 @@ extension LibraryView {
         selectedID = id
         actions.onSelect(id)
         settingsHeroVisible = true
-        settingsPosition.scrollTo(edge: .top)
+        settingsPosition.scrollToTop()
     }
     func openSettings() {
         guard !shellSettingsOpen else { return }

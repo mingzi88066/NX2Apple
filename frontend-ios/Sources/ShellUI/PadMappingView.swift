@@ -172,7 +172,7 @@ struct PadMappingCard: View {
                             .frame(height: min(drawingHeight, max(0, geometry.size.width - 40) * 220 / 320))
                             .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 16)
                         nativeList
-                            .scrollEdgeEffectHidden(true, for: .top)
+                            .shellScrollEdgeHidden(true, for: .top)
                             .overlay(alignment: .top) {
                                 Rectangle().fill(.ultraThinMaterial)
                                     .overlay {
@@ -242,7 +242,7 @@ struct PadMappingCard: View {
                 .modifier(ShellKeyboardNavigation(active: true) { onChoiceInput?($0) })
                 .tint(ShellPalette.cream)
                 .preferredColorScheme(.dark)
-                .presentationSizing(.form)
+                .shellPresentationSizingForm()
                 .presentationDragIndicator(.visible)
             }
         }
@@ -270,12 +270,12 @@ struct PadMappingCard: View {
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
-            .onScrollGeometryChange(for: Bool.self) { geometry in
+            .shellScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top > 1
             } action: { _, scrolled in
                 mappingsScrolled = scrolled
             }
-            .scrollEdgeEffectStyle(.soft, for: .top)
+            .shellScrollEdgeSoft(for: .top)
             .tint(ShellPalette.cream)
             .accessibilityIdentifier("padMapping.mappings")
             .onChange(of: focus.id) { _, id in

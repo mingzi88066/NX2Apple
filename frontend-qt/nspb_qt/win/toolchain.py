@@ -34,7 +34,7 @@ from pathlib import Path
 # The package constants are duplicated rather than imported: `shim.py` loads this module from a
 # generated `sitecustomize.py`, where there is no package context, and a relative import would
 # fail there. `tests/test_win.py` asserts the two copies stay equal.
-IOS_DEPLOYMENT = '26.0'
+IOS_DEPLOYMENT = '17.0'          # the fork's floor: see nspb_qt/win/__init__.py
 ENV_TOOLCHAIN = 'NSPB_TOOLCHAIN_JSON'
 ENV_LLVM = 'NSPB_LLVM_DIR'
 ENV_SDK = 'NSPB_IOS_SDK'
@@ -324,6 +324,16 @@ def setting(key: str, default: str | None = None) -> str | None:
     return v if isinstance(v, str) and v else default
 
 
+def ios_deployment() -> str:
+    """The configured iOS deployment target, for the probes that used the constant directly.
+
+    `IOS_DEPLOYMENT` is only the default now: `toolchain.json`'s "ios_deployment" (or
+    `NSPB_IOS_DEPLOYMENT`) picks the version a user builds for, and every probe has to agree
+    with it or it tests a compiler setup the build never uses.
+    """
+    return setting('ios_deployment', IOS_DEPLOYMENT) or IOS_DEPLOYMENT
+
+
 def _first_existing(cands: list[os.PathLike | str | None]) -> Path | None:
     for c in cands:
         if not c:
@@ -596,7 +606,7 @@ def clang_compiles(clang: Path) -> tuple[bool, str]:
         c = Path(td) / 'probe.c'
         o = Path(td) / 'probe.o'
         c.write_text('int dm_clang_probe(void) { return 42; }\n', encoding='utf-8')
-        cmd = [str(clang), '-target', f'arm64-apple-ios{IOS_DEPLOYMENT}', '-c', str(c), '-o', str(o)]
+        cmd = [str(clang), '-target', f'arm64-apple-ios{ios_deployment()}', '-c', str(c), '-o', str(o)]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, errors='replace',
                                timeout=180, **no_window())
@@ -673,7 +683,7 @@ def _clean_python_env() -> dict[str, str]:
 
 def _runs_quiet(exe: Path) -> bool:
     try:
-        r = subprocess.run([str(exe), '-c', 'print(1)'], capture_output=True, text=True,
+        r = subprocess.run([str(exe), '-c', 'print(1)'], capture_output=True, text=True, errors='replace',
                            timeout=60, env=_clean_python_env(), **no_window())
     except (OSError, subprocess.SubprocessError):
         return False
@@ -712,7 +722,7 @@ def dotnet_sdks(root: Path) -> list[str]:
     """The SDK versions `dotnet --list-sdks` reports, newest first. Empty when it will not run."""
     try:
         r = subprocess.run([str(root / 'dotnet.exe'), '--list-sdks'], capture_output=True,
-                           text=True, timeout=120, **no_window())
+                           text=True, errors='replace', timeout=120, **no_window())
     except (OSError, subprocess.SubprocessError):
         return []
     if r.returncode != 0:
@@ -770,7 +780,7 @@ def csc_tool_args() -> list[str]:
         # error that would hide the CET one this probe is looking for.
         env = {**os.environ, 'DOTNET_ROOT': str(root), 'DOTNET_ROOT_X64': str(root)}
         try:
-            r = subprocess.run([str(apphost), '-?'], capture_output=True, text=True,
+            r = subprocess.run([str(apphost), '-?'], capture_output=True, text=True, errors='replace',
                                timeout=120, env=env, **no_window())
         except (OSError, subprocess.SubprocessError):
             return []
@@ -1205,7 +1215,7 @@ def metal_version() -> str:
     if not m:
         return ''
     try:
-        r = subprocess.run([str(m), '--version'], capture_output=True, text=True,
+        r = subprocess.run([str(m), '--version'], capture_output=True, text=True, errors='replace',
                            timeout=60, **no_window())
     except (OSError, subprocess.SubprocessError):
         return ''
@@ -1317,10 +1327,10 @@ def probe_compile(sdk: Path, clang: Path | None = None) -> tuple[bool, str]:
         c = Path(td) / 'probe.m'
         o = Path(td) / 'probe.o'
         c.write_text(src, encoding='utf-8')
-        cmd = [str(clang), '-target', f'arm64-apple-ios{IOS_DEPLOYMENT}', '-isysroot', str(sdk),
+        cmd = [str(clang), '-target', f'arm64-apple-ios{ios_deployment()}', '-isysroot', str(sdk),
                '-fobjc-arc', '-c', str(c), '-o', str(o)]
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=180, **no_window())
+            r = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=180, **no_window())
         except subprocess.TimeoutExpired:
             return False, 'clang timed out on the probe'
         except OSError as e:
@@ -1411,7 +1421,7 @@ def probe_metal(sdk: Path) -> tuple[bool, str]:
         a = Path(td) / 'probe.air'
         lib = Path(td) / 'probe.metallib'
         m.write_text(src, encoding='utf-8')
-        dep_maj = int(IOS_DEPLOYMENT.split('.')[0])
+        dep_maj = int(ios_deployment().split('.')[0])
         maj = min(sdk_major(sdk_version(sdk)[0]) or dep_maj, dep_maj)
         tgt = f'air64-apple-ios{maj}.0'
         for cmd, what in (
@@ -1419,7 +1429,7 @@ def probe_metal(sdk: Path) -> tuple[bool, str]:
             ([str(metallib), str(a), '-o', str(lib)], 'metallib'),
         ):
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=180,
+                r = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=180,
                                    cwd=td, **no_window())
             except subprocess.TimeoutExpired:
                 return False, f'{what} timed out'
@@ -1490,7 +1500,7 @@ def probe_link(sdk: Path, t=None) -> tuple[bool, str]:
     # either stream) cannot say whether the linker is broken or clang's drive of it is, and the
     # two have different fixes. lld --version is the smallest probe that separates them.
     try:
-        v = subprocess.run([str(lld), '--version'], capture_output=True, text=True, timeout=60,
+        v = subprocess.run([str(lld), '--version'], capture_output=True, text=True, errors='replace', timeout=60,
                            **no_window())
     except OSError as e:
         return False, f'cannot run {lld.name}: {e}'
@@ -1515,7 +1525,7 @@ def probe_link(sdk: Path, t=None) -> tuple[bool, str]:
         c = Path(td) / 'probe.c'
         out = Path(td) / 'probe'
         c.write_text(src, encoding='utf-8')
-        target = f'-target arm64-apple-ios{IOS_DEPLOYMENT}'.split()
+        target = f'-target arm64-apple-ios{ios_deployment()}'.split()
         base = [str(clang), *target, '-isysroot', str(sdk)]
 
         # Strategies, in order: the build's own shape first (build_app.link drives the linker
@@ -1534,7 +1544,7 @@ def probe_link(sdk: Path, t=None) -> tuple[bool, str]:
             if extra[:1] == ['-fuse-ld=lld'] and how.startswith('fuse-ld'):
                 run_env['PATH'] = str(lld.parent) + os.pathsep + run_env.get('PATH', '')
             cmd = [*base, *extra, '-o', str(out), str(c)]
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=180,
+            r = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=180,
                                env=run_env, **no_window())
             if r.returncode == 0:
                 how_ok = how
@@ -1545,7 +1555,7 @@ def probe_link(sdk: Path, t=None) -> tuple[bool, str]:
             # (-lSystem, crt) and the library search paths — the three things that decide whether
             # libc (puts) resolves. Capped, since -v prints hundreds of lines.
             rv = subprocess.run([*base, '-fuse-ld=lld', '-v', '-o', str(out), str(c)],
-                                capture_output=True, text=True, timeout=180,
+                                capture_output=True, text=True, errors='replace', timeout=180,
                                 env=dict(os.environ), **no_window())
             interesting = [l.strip() for l in (rv.stderr or rv.stdout or '').splitlines()
                            if any(k in l for k in ('-lSystem', 'crt', 'Library search',

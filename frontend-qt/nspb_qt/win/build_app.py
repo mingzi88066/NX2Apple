@@ -426,6 +426,34 @@ def response_file_args(args: list[str], rsp: Path, limit: int = MAX_COMMAND_LINE
     return [args[0], f'@{rsp.as_posix()}']
 
 
+def weak_frameworks_for(deployment: str) -> set[str]:
+    """The frameworks to link weakly, because they carry symbols newer than the deployment target.
+
+    The NVN backend is written against Metal 4 (`MTL4Compiler`, `MTL4CommandQueue`,
+    `MTL4LibraryDescriptor`, ...) and takes `MTLResidencySet` (iOS 18); the iOS UI takes three
+    iOS 27 classes (`UIHingeInteraction`, `UISceneAccessory`, `UIViewReservedRegionKind`) and
+    GameController one (`GCControllerHomeButtonSettingsManager`). Every use sits behind
+    `@available` or `__has_include`, but dyld binds ObjC classes at launch, so on an older
+    system the app dies with "Symbol not found" before any of it runs. A weak import turns that
+    abort into a NULL the guarded branches never touch, which is what a Vulkan game needs: it
+    never enters the NVN backend. A build for iOS 26 or newer keeps the strong links.
+    """
+    try:
+        major = int(str(deployment).split('.')[0])
+    except (AttributeError, ValueError):
+        return set()
+    if major >= 26:
+        return set()
+    return {'Metal', 'UIKit', 'GameController'}
+
+
+def framework_args(frameworks: list[str], deployment: str) -> list[str]:
+    """`-framework` for the ones the deployment target has, `-weak_framework` for the rest."""
+    weak = weak_frameworks_for(deployment)
+    return [x for fw in frameworks if fw not in weak for x in ('-framework', fw)] + \
+           [x for fw in frameworks if fw in weak for x in ('-weak_framework', fw)]
+
+
 def link(clang: Path, sdk: Path, objs: list[Path], frameworks: list[str], out: Path,
          deployment: str, embed_flags: list[str], rt_obj: Path | None,
          lld_dir: Path, bundle_id: str = 'org.nxnative.app') -> None:
@@ -435,7 +463,7 @@ def link(clang: Path, sdk: Path, objs: list[Path], frameworks: list[str], out: P
             '-fuse-ld=lld', '-fobjc-arc', '-o', str(out), *map(str, objs),
             '-Wl,-rpath,@executable_path/Frameworks', '-lobjc', '-lSystem',
             *(('-Wl,-adhoc_codesign',) if entitle else ()),
-            *[x for fw in frameworks for x in ('-framework', fw)], *embed_flags]
+            *framework_args(frameworks, deployment), *embed_flags]
     if rt_obj:
         args.append(str(rt_obj))
     env = dict(os.environ)
@@ -484,7 +512,7 @@ def link_framework(clang: Path, sdk: Path, objs: list[Path], frameworks: list[st
             '-fobjc-arc', '-o', str(out), *map(str, objs),
             '-lobjc', '-lSystem', '-Wl,-adhoc_codesign',
             *export_args,
-            *[x for fw in frameworks for x in ('-framework', fw)], *embed_flags]
+            *framework_args(frameworks, deployment), *embed_flags]
     if rt_obj:
         args.append(str(rt_obj))
     env = dict(os.environ)

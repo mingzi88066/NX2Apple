@@ -50,3 +50,6 @@ frontend/NX2Apple.app/
 # Local public artwork for the Nintendo screenshot demo.
 /frontend-ios/Demo/ReviewCatalog/*
 !/frontend-ios/Demo/ReviewCatalog/README.md
+
+# The PyInstaller build virtual environment (frontend-qt/README.md)
+.venv-build/

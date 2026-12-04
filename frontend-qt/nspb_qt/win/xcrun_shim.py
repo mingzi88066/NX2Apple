@@ -45,10 +45,31 @@ else:                                        # pragma: no cover - script mode
     from nspb_qt.win import toolchain as tc
     from nspb_qt.win import IOS_DEPLOYMENT as _IOS_DEPLOYMENT
 
-#: Metal targets used when the caller gave none. The iOS one matches what upstream passes as
-#: `-mios-version-min=18.0` (a Metal language version, not the app's deployment target).
-METAL_IOS_TARGET = '18.0'
+#: Metal targets used when the caller gave none, and the ceiling for one the caller did give.
+#: The iOS one is the fork's floor (17.0): upstream's `dm/ios/tools/ios_metal.py` asks for
+#: `-mios-version-min=18.0` (a Metal language version, not the app's deployment target), and a
+#: `vk_shaders.metallib` built for 18.0 fails `newLibraryWithURL:` on an iOS 17 device, which
+#: shows up as a game with sound and no picture. Clamping here rather than editing that file
+#: keeps the shader chain's version (`dm/gfx/nvn/dmsh_chain.h`) intact, which `patches/` requires.
+METAL_IOS_TARGET = '17.0'
 METAL_MACOS_TARGET = '15.0'
+
+
+def _version_tuple(v: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(x) for x in v.split('.'))
+    except ValueError:
+        return ()
+
+
+def clamp_ios_target(version: str) -> str:
+    """`version`, or the configured `metal_ios_target` when `version` is above it.
+
+    A caller that names a newer target than the one the app is built for gets the app's: the
+    library has to load on the oldest device the IPA claims to support.
+    """
+    cap = tc.setting('metal_ios_target', METAL_IOS_TARGET) or version
+    return cap if _version_tuple(version) > _version_tuple(cap) else version
 
 # CreateProcess takes at most 32767 characters of command line. OpenGL shader builds pass every
 # compiled .air file to metallib in one call, which goes over it (WinError 206). Past this size
@@ -82,11 +103,20 @@ def metal_args(sdk: str, args: list[str]) -> list[str]:
     has_target = False
     for a in args:
         if a.startswith('-mios-version-min='):
-            out += ['-target', f'air64-apple-ios{a.split("=", 1)[1]}']
+            out += ['-target', f'air64-apple-ios{clamp_ios_target(a.split("=", 1)[1])}']
             has_target = True
             continue
-        if a.startswith(('-mmacosx-version-min=', '-mmacos-version-min=')):
+        if a.startswith('-mmacosx-version-min='):
             out += ['-target', f'air64-apple-macos{a.split("=", 1)[1]}']
+            has_target = True
+            continue
+        if a.startswith('-mmacos-version-min='):
+            out += ['-target', f'air64-apple-macos{a.split("=", 1)[1]}']
+            has_target = True
+            continue
+        # An explicit target (host_msl.py passes none, but a build script may): same ceiling.
+        if a.startswith('air64-apple-ios'):
+            out.append('air64-apple-ios' + clamp_ios_target(a[len('air64-apple-ios'):]))
             has_target = True
             continue
         if a in ('-target', '--target') or a.startswith(('-target=', '--target=')):

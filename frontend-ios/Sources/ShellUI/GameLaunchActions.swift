@@ -20,14 +20,14 @@ struct GameLaunchActions: View {
             if let glassNamespace {
                 buttons(in: glassNamespace)
             } else {
-                GlassEffectContainer(spacing: 12) { buttons(in: localGlassNamespace) }
+                ShellGlassContainer(spacing: 12) { buttons(in: localGlassNamespace) }
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: transitionDuration), value: game.state.actionTitle)
         .font(.headline)
         .padding(divisionInsets)
         .frame(maxWidth: .infinity, alignment: alignment)
-        .onGeometryChange(for: EdgeInsets.self) { geometry in
+        .shellGeometryChange(for: EdgeInsets.self) { geometry in
             if #available(iOS 27.1, macOS 27.1, *) {
                 return Self.insets(size: geometry.size, division: geometry.reservedRegions(kind: .division).first?.frame)
             }
@@ -46,12 +46,12 @@ struct GameLaunchActions: View {
                     .frame(maxWidth: expands ? .infinity : nil, minHeight: 26)
                     .foregroundStyle(.black)
             }
-            .buttonStyle(.glassProminent)
+            .shellGlassButtonStyle(prominent: true)
             .tint(ShellPalette.cream)
             .controlSize(.large)
             .disabled(joining)
-            .glassEffectID("primary", in: namespace)
-            .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
+            .shellGlassEffectID("primary", in: namespace)
+            .shellGlassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
             .accessibilityLabel(game.state.actionTitle + ", " + game.title)
             .accessibilityIdentifier("state.action")
             .shellTarget(focusPrefix + "play", enabled: !joining, radius: ShellFocusTarget.capsule, action: primary)
@@ -61,12 +61,12 @@ struct GameLaunchActions: View {
                         .labelStyle(.iconOnly)
                         .frame(minWidth: 26, minHeight: 26)
                 }
-                .buttonStyle(.glass)
+                .shellGlassButtonStyle()
                 .buttonBorderShape(.circle)
                 .controlSize(.large)
                 .frame(minWidth: 44, minHeight: 44)
-                .glassEffectID("settings", in: namespace)
-                .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
+                .shellGlassEffectID("settings", in: namespace)
+                .shellGlassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
                 .accessibilityLabel(ShellStrings.text("Game settings") + ", " + game.title)
                 .accessibilityIdentifier("settings.open")
                 .shellTarget(focusPrefix + "settings", radius: ShellFocusTarget.capsule, action: settings)

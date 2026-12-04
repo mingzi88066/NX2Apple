@@ -8,7 +8,7 @@ name: DmShell
 options:
   bundleIdPrefix: ${DM_BUNDLE_ID}
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "17.0"
 configFiles:     # build_shell.sh: the host's header paths, defines and frameworks from dm/host/Makefile (gen_build.py)
   Release: Gen/dm.xcconfig
   Debug: Gen/dm.xcconfig

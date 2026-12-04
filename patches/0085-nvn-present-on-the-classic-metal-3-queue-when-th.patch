@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: mingzi88066 <235203681+mingzi88066@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 21:08:39 +0800
+Subject: [PATCH] nvn: present on the classic Metal 3 queue when the device has
+ no Metal 4
+
+An iOS 17 device has no Metal 4 GPU family, so mtl_init_once() sets g_classic
+and returns before the Metal 4 presentation path (MTL4CommandQueue, the
+display link, the argument tables) is built. present_enqueue() then starts
+with `if (... || g_classic || ...) return 0`, which drops every frame: the
+game renders and plays audio with a black screen.
+
+Reuse the classic path the engine already carries for screenshots:
+present_encode() builds the render pass, the viewport and the pipeline, and
+present_pipeline() takes the pipeline for the drawable's format and colour
+route, on g_q (the MTLCommandQueue mtl_init_once builds before the Metal 4
+check). The wait is what the Metal 4 path does with ext_wait: hle_vk signals
+g_ev at the end of every submit, so waiting for that value before encoding
+reads a finished frame.
+
+hdr_layer_update() runs first so the layer's format matches present_route,
+which the HDR path would otherwise only do for the Metal 4 queue.
+
+Upstream-Status: fork-only
+Reason: iOS 17 devices have no Metal 4 and every frame is dropped without the classic path (sound, no picture)
+Issue: none
+
+---
+ dm/gfx/nvn/nvn_mtl.m | 29 ++++++++++++++++++++++++++++-
+ 1 file changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
+index 3e05a05..9310557 100644
+--- a/dm/gfx/nvn/nvn_mtl.m
++++ b/dm/gfx/nvn/nvn_mtl.m
+@@ -29652,10 +29652,37 @@ static uint64_t snap_take(id<MTLTexture> src, double period, const int crop[4],
+     if (out_tex) *out_tex = dst;
+     return g_snap[k].serial;
+ }
++// A device without Metal 4 (iOS 17: A17 Pro and every older GPU has no MTLGPUFamilyMetal4, so mtl_init_once starts the classic part only and g_classic stays set)
++// has no MTL4CommandQueue, so present_now never runs. The Vulkan and GL layers still draw on classic queues of their own (hle_vk.m: its own MTLCommandQueue, which
++// signals g_ev with the frame's last submit), so show their frames with a classic command buffer on g_q through the same pipeline, viewport, crop and origin the
++// Metal 4 present uses (present_encode, the encoder the screenshots already take). The display link, snapshots, frame generation and the Metal 4 upscaler stay out:
++// a device this old gets the plain bilinear present. Waits for g_ev the way ext_wait waits on g_q4, so the frame's rendering has finished before it is read.
++static int classic_present(const tex_t *t, uint64_t ev_val, const int crop[4]) {
++    CAMetalLayer *layer = (__bridge CAMetalLayer *)front_metal_layer();
++    if (!layer) return 0;
++    id<MTLTexture> src = tex_made(t);
++    if (!src) return 0;
++    hdr_layer_update(src.pixelFormat);   // the layer the window's route wants (DM_HDR), as the Metal 4 present does before taking its drawable
++    id<CAMetalDrawable> dr = [layer nextDrawable];
++    if (!dr) return 0;
++    id<MTLCommandBuffer> cb = [g_q commandBuffer];
++    if (!cb) return 0;
++    if (ev_val && g_ext_ev) [cb encodeWaitForEvent:g_ext_ev value:ev_val];
++    if (!present_encode(cb, src, dr.texture, crop)) return 0;
++    [cb presentDrawable:dr];
++    [cb commit];
++    return 1;
++}
+ // copy (may be NULL): the g_snap_ev value of the snapshot copy this present took, 0 when it took none (mtl_present_wait_texture)
+ static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4], uint64_t ev_val, unsigned flags, uint64_t *copy) {
+     atomic_store(&dm_present_ns, now_ns()); if (copy) *copy = 0;
+-    if (!t || !t->serial || g_classic || atomic_load(&g_present_discard) || atomic_load(&g_present_suspended)) return 0;
++    if (!t || !t->serial || atomic_load(&g_present_discard) || atomic_load(&g_present_suspended)) return 0;
++    if (g_classic) {   // no Metal 4: present on the classic queue instead of dropping the frame
++        static int said; if (!said++) MLOG("present: no Metal 4 on this device, presenting on the classic queue (bilinear, no display link)");
++        t_present_origin_ll = (flags & PRESENT_ORIGIN_LL) != 0;
++        if (!classic_present(t, ev_val, crop)) pres_seen_frame(atomic_load(&g_cur_frame));
++        return 0;
++    }
+     // Resolve the concrete Metal texture here rather than lazily on the display thread:
+     // - A texture whose content comes from its storage is uploaded on the submit thread (Bastion WriteTexels, unwritten Smash window textures), and flushed before the present reads it.
+     // - An already-finalized texture (!own_tex_live, e.g., splash swapchain destroyed right after nvnQueuePresentTexture in Streets of Rage 4) must neither dereference t->pool (which may

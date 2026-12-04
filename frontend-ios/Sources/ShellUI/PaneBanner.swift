@@ -105,6 +105,9 @@ struct MenuPlacement: ViewModifier {
     }
 }
 
+/// Sheet sizing for the launcher menu: a page when the mapping card is open, a form otherwise.
+/// `PresentationSizing` is iOS 18; before that the sheet keeps its `presentationDetents`.
+@available(iOS 18.0, macOS 15.0, *)
 struct LauncherMenuSizing: PresentationSizing {
     var mapping: Bool
     func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {

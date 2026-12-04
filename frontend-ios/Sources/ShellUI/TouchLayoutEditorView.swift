@@ -178,7 +178,7 @@ struct TouchLayoutEditorView: View {
         Button(action: requestExit) {
             Label(ShellStrings.text("Exit"), systemImage: "xmark")
         }
-        .buttonStyle(.glass)
+        .shellGlassButtonStyle()
         .labelStyle(.iconOnly)
         .buttonBorderShape(.circle)
         .accessibilityLabel(ShellStrings.text("Exit"))
@@ -190,7 +190,7 @@ struct TouchLayoutEditorView: View {
         Button(action: saveAndClose) {
             Label(ShellStrings.text("Save"), systemImage: "checkmark")
         }
-        .buttonStyle(.glassProminent)
+        .shellGlassButtonStyle(prominent: true)
         .labelStyle(.iconOnly)
         .buttonBorderShape(.circle)
         .tint(ShellPalette.cream)
@@ -272,7 +272,7 @@ struct TouchLayoutEditorView: View {
                         .accessibilityIdentifier("touchLayout.tip")
                         .frame(width: min(280, proxy.size.width - 32))
                         .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hintHeight = $0 }
+                        .shellGeometryChange(for: CGFloat.self) { $0.size.height } action: { hintHeight = $0 }
                         .position(x: proxy.size.width / 2, y: min(max(proxy.size.height * 0.24, hintHeight / 2 + 12), proxy.size.height - hintHeight / 2 - 16))
                 }
                 if drag == nil, let selected = model.selected,
@@ -391,7 +391,7 @@ struct TouchLayoutEditorView: View {
     }
 
     private func selectedToolbar(for selected: TouchLayout.Control) -> some View {
-        GlassEffectContainer(spacing: 12) {
+        ShellGlassContainer(spacing: 12) {
         HStack(spacing: 8) {
             selectedReset.labelStyle(.iconOnly).frame(width: 44, height: 44)
 
@@ -401,7 +401,7 @@ struct TouchLayoutEditorView: View {
                         .foregroundStyle(model.together ? Color.black : Color.white)
                 }
                 .toggleStyle(.button)
-                .buttonStyle(.glass)
+                .shellGlassButtonStyle()
                 .frame(width: 44, height: 44)
                 .tint(ShellPalette.cream)
                 .accessibilityLabel(ShellStrings.text("Move A B X Y together"))
@@ -514,7 +514,7 @@ struct TouchLayoutEditorView: View {
         return Button { if !ignoresPress() { model.putBack() } } label: {
             Image(systemName: "arrow.counterclockwise")
         }
-            .buttonStyle(.glass)
+            .shellGlassButtonStyle()
             .frame(width: 44, height: 44)
             .accessibilityLabel(ShellStrings.text("Reset this control"))
             .disabled(!canPutBack)

@@ -398,7 +398,7 @@ public struct GameDetailView: View {
     }
 
     private var coverButtons: some View {
-        GlassEffectContainer(spacing: 10) {
+        ShellGlassContainer(spacing: 10) {
             ViewThatFits(in: .horizontal) {
                 EqualRow(spacing: 10) { coverActionButtons }
                 VStack(spacing: 10) { coverActionButtons }
@@ -642,7 +642,7 @@ struct GameSettingsGlassButton: View {
         Button(role: destructive ? .destructive : nil, action: action) {
             Text(title).frame(maxWidth: .infinity)
         }
-        .buttonStyle(.glass)
+        .shellGlassButtonStyle()
         .controlSize(.large)
         .tint(destructive ? DeleteStyle.red : .white)
         .foregroundStyle(destructive ? DeleteStyle.red : .white)
@@ -668,7 +668,7 @@ struct SourceRow<Buttons: View>: View {
             } icon: { Image(systemName: symbol) }
             .labelStyle(SettingsRowLabelStyle())
             // The buttons share the card's width in equal parts, or stack full width when their labels do not fit.
-            GlassEffectContainer(spacing: 10) {
+            ShellGlassContainer(spacing: 10) {
                 ViewThatFits(in: .horizontal) {
                     EqualRow(spacing: 10) { buttons() }
                     VStack(spacing: 10) { buttons() }
@@ -818,7 +818,7 @@ struct NativeChoiceControl: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .disabled(!row.enabled)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .shellGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .shellTarget("\(targetPrefix)\(row.id)", enabled: row.enabled) { advance(options) }
         }
     }
