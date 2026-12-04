@@ -27,7 +27,11 @@ permissions:
 jobs:
   mac:
     name: Build NX2Apple.app
-    runs-on: macos-latest
+    # macos-15 (arm64) rather than macos-latest: `latest` now points at the macOS 26 image, which
+    # this account's free plan has no runner for — the job sat queued and was cancelled without
+    # ever starting a step. The app targets macOS 13, so an older image builds it fine; the icon
+    # step falls back when actool there cannot read AppIcon.icon.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
