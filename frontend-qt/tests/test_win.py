@@ -254,10 +254,13 @@ class SdkTest(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, '', '')
 
         with mock.patch.object(tc, 'metal_tool', side_effect=lambda name, *a: Path(f'C:/metal/{name}.exe')), \
+             mock.patch.object(tc, 'setting', return_value=None), \
              mock.patch.object(tc.subprocess, 'run', side_effect=fake_run):
             ok, detail = tc.probe_metal(sdk27)
         self.assertTrue(ok, detail)
-        self.assertIn('air64-apple-ios26.0', seen_cmds[0])
+        # The deployment target caps the probe, not the SDK: a library built for a newer OS than the
+        # app supports does not load there (the fork's floor is 17.0).
+        self.assertIn('air64-apple-ios17.0', seen_cmds[0])
         self.assertNotIn('air64-apple-ios27.0', seen_cmds[0])
 
 
@@ -325,12 +328,24 @@ class CheckAllTest(unittest.TestCase):
 class MetalArgsTest(unittest.TestCase):
     """Xcode's Metal flags become the Windows compiler's `-target` triple."""
 
-    def test_ios_version_min_becomes_target(self) -> None:
+    def test_ios_version_min_is_clamped_to_the_deployment_target(self) -> None:
+        """dm/ios/tools/ios_metal.py asks for 18.0; the shim builds for what the app supports."""
         from nspb_qt.win import xcrun_shim
         got = xcrun_shim.metal_args('iphoneos', ['-c', '-mios-version-min=18.0', 'a.metal'])
         self.assertIn('-target', got)
-        self.assertIn('air64-apple-ios18.0', got)
+        self.assertIn('air64-apple-ios17.0', got)
         self.assertNotIn('-mios-version-min=18.0', got)
+
+    def test_an_older_ios_version_min_is_kept(self) -> None:
+        from nspb_qt.win import xcrun_shim
+        got = xcrun_shim.metal_args('iphoneos', ['-c', '-mios-version-min=16.0', 'a.metal'])
+        self.assertIn('air64-apple-ios16.0', got)
+
+    def test_an_explicit_target_is_clamped_too(self) -> None:
+        from nspb_qt.win import xcrun_shim
+        got = xcrun_shim.metal_args('iphoneos', ['-c', '-target', 'air64-apple-ios18.0', 'a.metal'])
+        self.assertIn('air64-apple-ios17.0', got)
+        self.assertNotIn('air64-apple-ios18.0', got)
 
     def test_macos_version_min_becomes_target(self) -> None:
         from nspb_qt.win import xcrun_shim
@@ -340,7 +355,7 @@ class MetalArgsTest(unittest.TestCase):
     def test_missing_target_gets_the_default(self) -> None:
         from nspb_qt.win import xcrun_shim
         got = xcrun_shim.metal_args('iphoneos', ['-c', 'a.metal'])
-        self.assertEqual(got[:2], ['-target', 'air64-apple-ios18.0'])
+        self.assertEqual(got[:2], ['-target', 'air64-apple-ios17.0'])
 
     def test_version_query_is_left_alone(self) -> None:
         from nspb_qt.win import xcrun_shim
@@ -2000,7 +2015,7 @@ class ConstantParityTest(unittest.TestCase):
                 'print(toolchain.IOS_DEPLOYMENT)') % str(QT / 'nspb_qt' / 'win')
         r = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr[-600:])
-        self.assertEqual(r.stdout.strip(), '26.0')
+        self.assertEqual(r.stdout.strip(), '17.0')
 
 
 class PlatformIsolationTest(unittest.TestCase):
