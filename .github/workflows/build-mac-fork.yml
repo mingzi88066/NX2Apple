@@ -1,0 +1,167 @@
+# Build the native SwiftUI macOS app on a GitHub-hosted runner and attach it to a release.
+#
+# The upstream workflow (build-mac-app.yml) runs on a self-hosted `xcode-27` runner, and this fork
+# has none, so the app could never be built here. This workflow takes the steps that matter for a
+# downloadable app — the engine tree, the launcher, the bundled tools and Python, the iPhone shell
+# package, the ad-hoc signature — and leaves out the release-candidate bookkeeping, the signed
+# engine manifest and the legacy bundle names, none of which a fork build needs.
+#
+# PyInstaller cannot cross-compile, and neither can Swift: the Qt launcher in frontend-qt is
+# Windows only (nspb_qt/win), so the macOS download is this app and nothing else.
+#
+#   workflow_dispatch with a tag  -> the zip is attached to that release (the release must exist)
+#   workflow_dispatch without one -> the zip is only a workflow artifact
+name: Build the NX2Apple app (macOS, fork)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach the app to (empty: upload the artifact only)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    name: Build NX2Apple.app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: What this runner has
+        run: |
+          xcodebuild -version
+          swift --version
+          python3 --version
+          uname -m
+
+      # The engine is not committed (patches/README.md): tools/engine.py builds it from the pin
+      # plus the series, and `tree` writes the folder that goes into the bundle and its zip.
+      - name: Engine tree
+        run: |
+          set -euo pipefail
+          python3 tools/engine.py sync
+          python3 tools/engine.py tree --out "$RUNNER_TEMP/engine-tree" --zip "$RUNNER_TEMP/engine-out/NX2Apple-engine.zip"
+          du -sh "$RUNNER_TEMP/engine-tree" "$RUNNER_TEMP/engine-out/NX2Apple-engine.zip"
+
+      # swift build -c release with the SDK on the link, then the check that the executable records
+      # that SDK and not its deployment target (frontend/tools/build_launcher.sh, #962).
+      - name: Build the launcher
+        working-directory: frontend
+        run: tools/build_launcher.sh
+
+      # AppIcon.icon needs the Icon Composer actool of Xcode 26 and later. On an older Xcode the app
+      # ships without an icon rather than failing the build.
+      - name: Icon
+        id: icon
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/app-icon"
+          mkdir -p "$OUT"
+          if xcrun actool frontend/AppIcon.icon --compile "$OUT" --platform macosx \
+               --minimum-deployment-target 13.0 --app-icon AppIcon \
+               --output-partial-info-plist "$OUT/partial.plist" > "$OUT/actool.log" 2>&1; then
+            echo "have=1" >> "$GITHUB_OUTPUT"
+            ls -la "$OUT/Assets.car" "$OUT/AppIcon.icns"
+          else
+            echo "::warning::actool could not compile AppIcon.icon on this Xcode: the app ships without an icon"
+            tail -5 "$OUT/actool.log" || true
+            echo "have=0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assemble the bundle
+        working-directory: frontend
+        env:
+          HAVE_ICON: ${{ steps.icon.outputs.have }}
+        run: |
+          set -euo pipefail
+          APP="NX2Apple.app"
+          rm -rf "$APP"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp .build/release/NX2Apple "$APP/Contents/MacOS/NSPortBuilder"
+          if [ "$HAVE_ICON" = "1" ]; then
+            cp "$RUNNER_TEMP/app-icon/Assets.car" "$RUNNER_TEMP/app-icon/AppIcon.icns" "$APP/Contents/Resources/"
+          fi
+          # zstd, glslangValidator, spirv-cross and xcodegen built from pinned sources, plus a
+          # relocatable CPython with the packages the build scripts import: a player installs
+          # neither Homebrew nor Python.
+          tools/bundle_tools.sh "$APP/Contents/Resources" "$RUNNER_TEMP/bundle-tools-work"
+          # nxkit (Beta): the release nxbuild.pin names, checked against its SHA-256 before unpacking.
+          python3 tools/nxbuild.py fetch "$APP/Contents/Resources" "$RUNNER_TEMP/nxbuild-work"
+          ditto "$RUNNER_TEMP/engine-tree" "$APP/Contents/Resources/engine"
+          tools/sign_engine_tree.sh "$APP/Contents/Resources/engine" "$RUNNER_TEMP/engine-tree"
+          # The iPhone shell's Swift package, which build_shell.sh links by DM_SHELL_PACKAGE.
+          rsync -a --exclude .build --exclude .swiftpm ../frontend-ios/ "$APP/Contents/Resources/frontend-ios/"
+          # The launcher's texts, one JSON file per language: L10n reads Contents/Resources/l10n.
+          rsync -a l10n/ "$APP/Contents/Resources/l10n/"
+          V=$(sed -n 's/.*static let appVersion = "\(.*\)".*/\1/p' Sources/NXModel/AppUpdateStore.swift)
+          test -n "$V"
+          echo "version $V"
+          cat > "$APP/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>NSPortBuilder</string>
+            <key>CFBundleIdentifier</key><string>org.nxnative.NSPortBuilder</string>
+            <key>CFBundleName</key><string>NX2Apple</string>
+            <key>CFBundleDisplayName</key><string>NX2Apple</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$V</string>
+            <key>CFBundleVersion</key><string>$V</string>
+            <key>CFBundleDevelopmentRegion</key><string>en</string>
+            <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string><string>sv</string><string>de</string><string>fr</string><string>it</string><string>ja</string><string>es</string><string>ko</string><string>pt-BR</string></array>
+            <key>LSMinimumSystemVersion</key><string>13.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          if [ "$HAVE_ICON" = "1" ]; then
+            plutil -insert CFBundleIconFile -string AppIcon "$APP/Contents/Info.plist"
+            plutil -insert CFBundleIconName -string AppIcon "$APP/Contents/Info.plist"
+          fi
+          plutil -lint "$APP/Contents/Info.plist"
+          # Ad-hoc: the zip is distributed as is and the user right-clicks -> Open once, which is what
+          # the README says. A Developer ID would need a certificate this repository does not have.
+          codesign --force --deep --sign - "$APP"
+          codesign -v --deep --strict "$APP"
+          echo "$V" > "$RUNNER_TEMP/app-version.txt"
+
+      # Not fatal: the report is what tells a bad bundle apart from a bad download. check_bundle.sh
+      # runs every bundled tool with a PATH of /usr/bin:/bin, imports the packages the build scripts
+      # use, and fails on a Mach-O file that links into /opt/homebrew.
+      - name: Check the bundled tools
+        working-directory: frontend
+        continue-on-error: true
+        run: tools/check_bundle.sh NX2Apple.app
+
+      - name: Package
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          ditto -c -k --keepParent NX2Apple.app NX2Apple-macOS-arm64.zip
+          ls -la NX2Apple-macOS-arm64.zip
+          du -sh NX2Apple.app/Contents/Resources/tools NX2Apple.app/Contents/Resources/python
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NX2Apple-macOS-arm64
+          path: frontend/NX2Apple-macOS-arm64.zip
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: ${{ inputs.tag != '' }}
+        working-directory: frontend
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+          gh release upload "$TAG" NX2Apple-macOS-arm64.zip --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
